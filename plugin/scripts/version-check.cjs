@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+'use strict';
+const { existsSync, readFileSync } = require('fs');
+const { join, dirname } = require('path');
 
 function resolveRoot() {
   if (process.env.CLAUDE_PLUGIN_ROOT) {
@@ -9,8 +9,7 @@ function resolveRoot() {
     if (existsSync(join(root, 'package.json'))) return root;
   }
   try {
-    const scriptDir = dirname(fileURLToPath(import.meta.url));
-    const candidate = dirname(scriptDir);
+    const candidate = dirname(__dirname);
     if (existsSync(join(candidate, 'package.json'))) return candidate;
   } catch {}
   return null;
