@@ -208,7 +208,7 @@ describe('Plugin Distribution - Setup Hook (#1547)', () => {
     expect(content).not.toContain('setup.sh');
   });
 
-  it('should call version-check.js in the Setup hook', () => {
+  it('should call version-check.cjs in the Setup hook', () => {
     const hooksPath = path.join(projectRoot, 'plugin/hooks/hooks.json');
     const parsed = JSON.parse(readFileSync(hooksPath, 'utf-8'));
     const setupHooks: any[] = parsed.hooks['Setup'] ?? [];
@@ -220,13 +220,13 @@ describe('Plugin Distribution - Setup Hook (#1547)', () => {
     expect(commandHooks.length).toBeGreaterThan(0);
 
     const versionCheckHooks = commandHooks.filter((h: any) =>
-      h.command?.includes('version-check.js')
+      h.command?.includes('version-check.cjs')
     );
     expect(versionCheckHooks.length).toBeGreaterThan(0);
   });
 
-  it('version-check.js referenced by Setup hook should exist on disk', () => {
-    const versionCheckPath = path.join(projectRoot, 'plugin/scripts/version-check.js');
+  it('version-check.cjs referenced by Setup hook should exist on disk', () => {
+    const versionCheckPath = path.join(projectRoot, 'plugin/scripts/version-check.cjs');
     expect(existsSync(versionCheckPath)).toBe(true);
   });
 });

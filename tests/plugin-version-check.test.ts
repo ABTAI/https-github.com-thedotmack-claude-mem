@@ -4,7 +4,7 @@ import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
-const VERSION_CHECK_SCRIPT = join(import.meta.dir, '..', 'plugin', 'scripts', 'version-check.js');
+const VERSION_CHECK_SCRIPT = join(import.meta.dir, '..', 'plugin', 'scripts', 'version-check.cjs');
 
 function runVersionCheck(root: string) {
   const env = { ...process.env, CLAUDE_PLUGIN_ROOT: root };
@@ -16,7 +16,7 @@ function runVersionCheck(root: string) {
   });
 }
 
-describe('plugin/scripts/version-check.js install marker compatibility', () => {
+describe('plugin/scripts/version-check.cjs install marker compatibility', () => {
   let tempDir: string;
 
   beforeEach(() => {
