@@ -6,7 +6,6 @@ import {
   IndexInfo,
   TableNameRow,
   SchemaVersion,
-  SdkSessionRecord,
   ObservationRecord,
   SessionSummaryRecord,
   UserPromptRecord,
@@ -17,6 +16,7 @@ import type { ObservationSearchResult, SessionSummarySearchResult } from './type
 import { computeObservationContentHash } from './observations/store.js';
 import { parseFileList } from './observations/files.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource, sortPlatformSources } from '../../shared/platform-source.js';
+import { findRecentDuplicateUserPrompt as findRecentDuplicateUserPromptRecord } from './prompts/get.js';
 
 function resolveCreateSessionArgs(
   customTitle?: string,
@@ -785,6 +785,7 @@ export class SessionStore {
     const hasColumn = tableInfo.some(col => col.name === 'content_hash');
 
     if (hasColumn) {
+      this.db.run('CREATE INDEX IF NOT EXISTS idx_observations_content_hash ON observations(content_hash, created_at_epoch)');
       this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(22, new Date().toISOString());
       return;
     }
@@ -967,7 +968,8 @@ export class SessionStore {
 
   private addObservationsUniqueContentHashIndex(): void {
     const applied = this.db.prepare('SELECT version FROM schema_versions WHERE version = ?').get(29) as SchemaVersion | undefined;
-    if (applied) return;
+    const indexExists = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='ux_observations_session_hash'").get();
+    if (applied && indexExists) return;
 
     const obsCols = this.db.query('PRAGMA table_info(observations)').all() as TableColumnInfo[];
     const hasMem = obsCols.some(c => c.name === 'memory_session_id');
@@ -990,7 +992,9 @@ export class SessionStore {
         CREATE UNIQUE INDEX IF NOT EXISTS ux_observations_session_hash
         ON observations(memory_session_id, content_hash)
       `);
-      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(29, new Date().toISOString());
+      if (!applied) {
+        this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(29, new Date().toISOString());
+      }
       this.db.run('COMMIT');
     } catch (error) {
       this.db.run('ROLLBACK');
@@ -1372,6 +1376,14 @@ export class SessionStore {
     return stmt.get(contentSessionId) as LatestPromptResult | undefined;
   }
 
+  findRecentDuplicateUserPrompt(
+    contentSessionId: string,
+    promptText: string,
+    windowMs: number
+  ): LatestPromptResult | undefined {
+    return findRecentDuplicateUserPromptRecord(this.db, contentSessionId, promptText, windowMs);
+  }
+
   getRecentSessionsWithStatus(project: string, limit: number = 3): Array<{
     memory_session_id: string | null;
     status: string;
@@ -1658,8 +1670,8 @@ export class SessionStore {
     const normalizedPlatformSource = resolved.platformSource ?? DEFAULT_PLATFORM_SOURCE;
 
     const existing = this.db.prepare(`
-      SELECT id, platform_source FROM sdk_sessions WHERE content_session_id = ?
-    `).get(contentSessionId) as { id: number; platform_source: string | null } | undefined;
+      SELECT id, platform_source, status FROM sdk_sessions WHERE content_session_id = ?
+    `).get(contentSessionId) as { id: number; platform_source: string | null; status: string } | undefined;
 
     if (existing) {
       if (project) {
@@ -1691,6 +1703,22 @@ export class SessionStore {
             `Platform source conflict for session ${contentSessionId}: existing=${storedPlatformSource}, received=${resolved.platformSource}`
           );
         }
+      }
+      if (existing.status === 'completed') {
+        const reactivateNow = new Date();
+        this.db.prepare(`
+          UPDATE sdk_sessions
+          SET status = 'active',
+              completed_at = NULL,
+              completed_at_epoch = NULL,
+              started_at = ?,
+              started_at_epoch = ?
+          WHERE id = ?
+        `).run(reactivateNow.toISOString(), reactivateNow.getTime(), existing.id);
+        logger.debug('DB', 'Reactivated completed SDK session for resumed content session', {
+          sessionId: existing.id,
+          contentSessionId
+        });
       }
       return existing.id;
     }
